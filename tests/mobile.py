@@ -90,7 +90,7 @@ def test_mobile(browser, options, url):
     check_layout(page)
 
     page.locator('[data-view=settings]').click()
-    page.locator('[data-extra=photos]').click()
+    page.locator('#settings [data-extra=photos]').click()
     page.locator('input[name=image]').set_input_files(ROOT / "site/icon-192.png")
     page.locator("#photoForm button").click()
     expect(page.locator("#photoContent img").first).to_be_visible()

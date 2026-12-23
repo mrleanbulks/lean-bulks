@@ -33,8 +33,7 @@ const settings = await auth.json();
 assert.equal(settings.disable_signup, true, 'turn off new signups in Supabase Auth');
 assert.equal(settings.external.email, true, 'enable email login');
 assert.equal(settings.mailer_autoconfirm, false, 'require email confirmation');
-assert.notEqual(settings.external.anonymous, true, 'turn off anonymous sign-in');
-assert.notEqual(settings.anonymous_users_enabled, true, 'turn off anonymous sign-in');
+assert.equal(settings.external.anonymous_users, false, 'turn off anonymous sign-in');
 
 for (const name of ['training_logs', 'coach_shares']) {
   const anonymous = await fetch(url + '/rest/v1/' + name + '?select=*', {headers});
