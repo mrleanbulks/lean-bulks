@@ -1,152 +1,193 @@
-import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import vm from 'node:vm';
 
-if (!process.env.LEAN_BULKS_TEST_ACCOUNTS) {
-  console.log('Authenticated cloud checks skipped. No disposable beta accounts were supplied.');
-  process.exit(0);
+class VerificationError extends Error {}
+
+function check(condition, label) {
+  if (!condition) throw new VerificationError(label);
 }
 
-const credentials = JSON.parse(process.env.LEAN_BULKS_TEST_ACCOUNTS);
-assert.ok(Array.isArray(credentials) && credentials.length === 2, 'two disposable accounts required');
-assert.ok(credentials.every(c => c && typeof c.email === 'string' && typeof c.password === 'string'),
-  'disposable accounts require email and password fields');
-assert.notEqual(credentials[0].email, credentials[1].email, 'test accounts must be different');
-
-const require = createRequire(import.meta.url);
-const {createClient} = require('../dist/vendor/supabase.js');
-const context = {window: {}};
-vm.runInNewContext(await readFile(new URL('../dist/config.js', import.meta.url), 'utf8'), context, {timeout: 1000});
-const {url, key} = context.window.LEAN_BULKS_CONFIG;
-const client = () => createClient(url, key, {auth: {
-  persistSession: false, autoRefreshToken: false, detectSessionInUrl: false
-}});
 const fresh = () => ({version: 1, sessions: {}, body: [], prefs: {goal: null, autoTimer: true}, lastView: {}});
 const bucket = 'lean-bulks-progress';
-const refs = [];
 const fileName = randomUUID() + '.jpg';
-// A one-pixel JPEG fixture. No user or repository profile image is used.
+// One-pixel JPEG fixture. Contains no user image.
 const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AUH//2Q==', 'base64');
-let uploaded = false;
 
-async function expectSuccess(response, label) {
-  assert.ok(!response.error, label + (response.error?.code ? ' (' + response.error.code + ')' : ''));
+function credentialsFrom(value) {
+  let credentials;
+  try {
+    credentials = JSON.parse(value);
+  } catch {
+    throw new VerificationError('The disposable-account secret is not valid JSON.');
+  }
+  check(Array.isArray(credentials) && credentials.length === 2, 'Supply exactly two disposable accounts.');
+  check(credentials.every(c => c && typeof c.email === 'string' && typeof c.password === 'string'),
+    'Each disposable account needs an email and password.');
+  check(credentials[0].email !== credentials[1].email, 'Supply two distinct disposable accounts.');
+  return credentials;
+}
+
+function success(response, label) {
+  const code = response.error?.code;
+  check(!response.error, label + (typeof code === 'string' && /^[a-z0-9_-]+$/i.test(code) ? ' (' + code + ')' : ''));
   return response.data;
 }
 
-async function openAccount(auth) {
-  const db = client();
-  const login = await expectSuccess(await db.auth.signInWithPassword(auth), 'email/password sign-in');
-  return {db, id: login.user.id};
-}
-
 async function rowFor({db, id}) {
-  return expectSuccess(await db.from('training_logs').select('data,revision').eq('user_id', id).maybeSingle(),
-    'read own cloud log');
+  return success(await db.from('training_logs').select('data,revision').eq('user_id', id).maybeSingle(),
+    'Read own cloud log failed.');
 }
 
 async function writeLog({db, id}, row, data) {
-  const next = await expectSuccess(await db.from('training_logs')
+  const next = success(await db.from('training_logs')
     .update({data, revision: row.revision + 1})
-    .eq('user_id', id).eq('revision', row.revision).select('data,revision').single(), 'save own cloud log');
-  assert.equal(next.revision, row.revision + 1, 'cloud revision increments');
+    .eq('user_id', id).eq('revision', row.revision).select('data,revision').single(), 'Save own cloud log failed.');
+  check(next.revision === row.revision + 1, 'The cloud log revision did not advance.');
   return next;
 }
 
-function baseline(weight, muscle, fat) {
-  const date = new Date().toISOString().slice(0, 10);
+function makeFixture(data) {
+  const onboarded = data.onboardingComplete === true;
+  check(onboarded || isDeepStrictEqual(data, fresh()),
+    'Complete onboarding for the first disposable account before running against an existing log.');
+  const day = onboarded ? new Date('2000-01-01T12:00:00Z') : new Date();
+  const occupied = new Set([
+    ...data.body.map(entry => entry.date),
+    ...Object.values(data.sessions).map(entry => entry.date)
+  ]);
+  while (occupied.has(day.toISOString().slice(0, 10))) day.setUTCDate(day.getUTCDate() + 1);
+  const date = day.toISOString().slice(0, 10);
+  const sessionKey = date + '|0';
+  const checkIn = {date, weight: 181, muscle: 78, fat: 17.5, baseline: !onboarded};
+  const workout = {
+    date, day: 0, programId: 'starter', finished: true,
+    plan: {day: 'Mon', name: 'Synthetic beta workout', focus: 'Test', ex: [['Goblet squat', 1, '8', 90]]},
+    sets: [[{w: '50', r: '8', done: true}]]
+  };
   return {
-    ...fresh(),
-    onboardingComplete: true,
-    onboardingBaselineDate: date,
-    trainingDeferred: false,
-    body: [{date, weight, muscle, fat, baseline: true}],
-    sessions: {
-      [date + '|0']: {
-        date, day: 0, programId: 'starter', finished: true,
-        plan: {day: 'Mon', name: 'Synthetic beta workout', focus: 'Test', ex: [['Goblet squat', 1, '8', 90]]},
-        sets: [[{w: '50', r: '8', done: true}]]
-      }
+    date, sessionKey, checkIn, workout,
+    data: {
+      ...data,
+      ...(onboarded ? {} : {onboardingComplete: true, onboardingBaselineDate: date, trainingDeferred: false}),
+      body: [...data.body, checkIn], sessions: {...data.sessions, [sessionKey]: workout}
     }
   };
 }
 
-try {
-  for (const auth of credentials) {
-    const member = await openAccount(auth);
-    refs.push(member);
-    let row = await rowFor(member);
-    if (!row) {
-      row = await expectSuccess(await member.db.from('training_logs').insert({
-        user_id: member.id, data: fresh(), revision: 0
-      }).select('data,revision').single(), 'initialize empty cloud log');
-    }
-    assert.deepEqual(row.data, fresh(), 'use empty test-only accounts to preserve any beta records');
-    member.ready = true;
-    member.row = row;
+async function main() {
+  if (!process.env.LEAN_BULKS_TEST_ACCOUNTS) {
+    console.log('Authenticated cloud checks skipped. No disposable accounts were supplied.');
+    return;
   }
-  const [a, b] = refs;
-  const invalid = await a.db.from('training_logs').update({
-    data: {...fresh(), onboardingComplete: true}, revision: a.row.revision + 1
-  }).eq('user_id', a.id);
-  assert.equal(invalid.error?.code, '23514', 'server requires baseline before completion');
+  const credentials = credentialsFrom(process.env.LEAN_BULKS_TEST_ACCOUNTS);
+  const require = createRequire(import.meta.url);
+  const {createClient} = require('../dist/vendor/supabase.js');
+  const context = {window: {}};
+  vm.runInNewContext(await readFile(new URL('../dist/config.js', import.meta.url), 'utf8'), context, {timeout: 1000});
+  const {url, key} = context.window.LEAN_BULKS_CONFIG;
+  const client = () => createClient(url, key, {auth: {
+    persistSession: false, autoRefreshToken: false, detectSessionInUrl: false
+  }});
+  const openAccount = async auth => {
+    const db = client();
+    const login = success(await db.auth.signInWithPassword(auth), 'Email/password sign-in failed.');
+    return {db, id: login.user.id};
+  };
 
-  a.row = await writeLog(a, a.row, baseline(181, 78, 17.5));
-  b.row = await writeLog(b, b.row, baseline(153, null, null));
-  const anotherBrowser = await openAccount(credentials[0]);
+  const members = [];
+  let owner, original, row, fixtureRevision, path;
+  let uploaded = false;
+
+  async function restoreOriginal() {
+    if (fixtureRevision === undefined) return;
+    const current = await rowFor(owner);
+    check(current?.revision === fixtureRevision, 'The test account changed during testing. Existing edits were preserved.');
+    await writeLog(owner, current, original);
+    fixtureRevision = undefined;
+    check(isDeepStrictEqual((await rowFor(owner))?.data, original), 'Could not confirm the original log was restored.');
+  }
+
   try {
-    const saved = await rowFor(anotherBrowser);
-    assert.equal(saved.data.body[0].weight, 181, 'body measurements persist after a fresh sign-in');
-    assert.equal(Object.values(saved.data.sessions)[0].finished, true, 'workout persists after a fresh sign-in');
+    for (const auth of credentials) {
+      const member = await openAccount(auth);
+      members.push(member);
+      const existing = await rowFor(member);
+      member.row = existing || success(await member.db.from('training_logs').insert({
+        user_id: member.id, data: fresh(), revision: 0
+      }).select('data,revision').single(), 'Initialize empty cloud log failed.');
+    }
+    const [a, b] = members;
+    owner = a;
+    path = a.id + '/' + fileName;
+    original = a.row.data;
+    const fixture = makeFixture(original);
+
+    for (const [member, other] of [[a, b], [b, a]]) {
+      const visible = success(await member.db.from('training_logs').select('user_id'),
+        'Read from the signed-in data API failed.');
+      check(visible.length === 1 && visible[0].user_id === member.id,
+        'A signed-in account could not verify exclusive access to its own log.');
+      const foreign = success(await member.db.from('training_logs').select('user_id').eq('user_id', other.id),
+        'Check another account’s log failed.');
+      check(foreign.length === 0, 'Another account’s log was visible.');
+    }
+
+    if (!original.onboardingComplete) {
+      const invalid = await a.db.from('training_logs').update({
+        data: {...fresh(), onboardingComplete: true}, revision: a.row.revision + 1
+      }).eq('user_id', a.id);
+      check(invalid.error?.code === '23514', 'The server accepted onboarding without a baseline.');
+    }
+
+    row = await writeLog(a, a.row, fixture.data);
+    fixtureRevision = row.revision;
+
+    const newSession = await openAccount(credentials[0]);
+    members.push(newSession);
+    const saved = await rowFor(newSession);
+    check(saved?.data.body.some(entry => isDeepStrictEqual(entry, fixture.checkIn)),
+      'The measurements did not persist after a fresh sign-in.');
+    check(isDeepStrictEqual(saved?.data.sessions[fixture.sessionKey], fixture.workout),
+      'The workout did not persist after a fresh sign-in.');
+
+    success(await a.db.storage.from(bucket).upload(path, jpeg, {
+      contentType: 'image/jpeg', cacheControl: '0', upsert: false
+    }), 'Private photo upload failed.');
+    uploaded = true;
+    row = await writeLog(a, row, {...row.data, photos: [...(row.data.photos || []), {
+      id: fileName.slice(0, -4), date: fixture.date, label: 'Other', object: fileName
+    }]});
+    fixtureRevision = row.revision;
+    const ownerPhoto = success(await a.db.storage.from(bucket).download(path), 'Owner photo download failed.');
+    check(Buffer.compare(Buffer.from(await ownerPhoto.arrayBuffer()), jpeg) === 0,
+      'The downloaded photo did not match the upload.');
+    const foreignPhoto = await b.db.storage.from(bucket).download(path);
+    check(foreignPhoto.error && !foreignPhoto.data, 'Another signed-in account could read the photo.');
+    const urlForGuest = client().storage.from(bucket).getPublicUrl(path).data.publicUrl;
+    const guestPhoto = await fetch(urlForGuest);
+    check([400, 401, 403, 404].includes(guestPhoto.status), 'A public request could read the photo.');
+    await guestPhoto.body?.cancel();
+
+    await restoreOriginal();
+    success(await a.db.storage.from(bucket).remove([path]), 'Owner photo cleanup failed.');
+    uploaded = false;
+    const removed = await a.db.storage.from(bucket).download(path);
+    check(removed.error && !removed.data, 'The deleted photo was still available.');
+    console.log('PASS: real signed-in accounts, workout and measurement sync, privacy, private photos, and fixture cleanup.');
   } finally {
-    await anotherBrowser.db.auth.signOut({scope: 'local'});
-  }
-
-  for (const [owner, other] of [[a, b], [b, a]]) {
-    const visible = await expectSuccess(await owner.db.from('training_logs').select('user_id,data'),
-      'read from authenticated data API');
-    assert.deepEqual(visible.map(log => log.user_id), [owner.id], 'user can read only their own training data');
-    const foreign = await expectSuccess(await owner.db.from('training_logs').select('data').eq('user_id', other.id),
-      'server filters foreign training data');
-    assert.equal(foreign.length, 0);
-  }
-
-  const path = a.id + '/' + fileName;
-  await expectSuccess(await a.db.storage.from(bucket).upload(path, jpeg, {
-    contentType: 'image/jpeg', cacheControl: '0', upsert: false
-  }), 'upload private progress photo');
-  uploaded = true;
-  a.row = await writeLog(a, a.row, {...a.row.data, photos: [{
-    id: fileName.slice(0, -4), date: a.row.data.body[0].date, label: 'Other', object: fileName
-  }]});
-  const ownerPhoto = await expectSuccess(await a.db.storage.from(bucket).download(path), 'owner downloads photo');
-  assert.equal(Buffer.compare(Buffer.from(await ownerPhoto.arrayBuffer()), jpeg), 0);
-  const foreignPhoto = await b.db.storage.from(bucket).download(path);
-  assert.ok(foreignPhoto.error && !foreignPhoto.data, 'other account cannot download photo');
-  const guestUrl = client().storage.from(bucket).getPublicUrl(path).data.publicUrl;
-  const guestPhoto = await fetch(guestUrl);
-  assert.ok([400, 401, 403, 404].includes(guestPhoto.status), 'guest cannot download photo');
-  await writeLog(a, a.row, {...a.row.data, photos: []});
-  await expectSuccess(await a.db.storage.from(bucket).remove([path]), 'owner deletes an unlinked photo');
-  uploaded = false;
-  const removed = await a.db.storage.from(bucket).download(path);
-  assert.ok(removed.error, 'deleted photo cannot be downloaded');
-  console.log('PASS: real Auth sign-ins, persisted onboarding and workouts, two-account data isolation and private Storage');
-} finally {
-  for (const member of refs) {
     try {
-      if (member.ready) {
-        const row = await rowFor(member);
-        if (row.data.onboardingComplete) await writeLog(member, row, fresh());
-        if (uploaded && member === refs[0]) {
-          await expectSuccess(await member.db.storage.from(bucket).remove([member.id + '/' + fileName]),
-            'clean up disposable photo');
-        }
-      }
+      await restoreOriginal();
+      if (uploaded) success(await owner.db.storage.from(bucket).remove([path]), 'Disposable photo cleanup failed.');
     } finally {
-      await member.db.auth.signOut({scope: 'local'});
+      await Promise.allSettled(members.map(member => member.db.auth.signOut({scope: 'local'})));
     }
   }
 }
+
+main().catch(error => {
+  console.error('CHECK: ' + (error instanceof VerificationError ? error.message : 'The authenticated check ended unexpectedly.'));
+  process.exitCode = 1;
+});

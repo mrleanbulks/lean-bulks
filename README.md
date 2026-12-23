@@ -17,7 +17,7 @@ Lean Bulks tracks workouts and body composition. Every new beta account starts w
 
 ## Privacy checks before expanding access
 
-To run `tests/accounts.mjs` in GitHub Actions, store credentials for two empty, confirmed, disposable users in the `LEAN_BULKS_TEST_ACCOUNTS` repository secret. Use a JSON array with one email and password object per user. Remove the secret and users after testing. This check uses no administrator key.
+To run `tests/accounts.mjs` in GitHub Actions, store credentials for two confirmed, disposable users in the `LEAN_BULKS_TEST_ACCOUNTS` repository secret. Use a JSON array with one email and password object per user. Remove the secret and users after testing. The check uses no administrator key and restores any saved test-account entries when it finishes.
 
 - Use two independently signed-in test accounts and a signed-out browser. Complete onboarding as each account, record distinct measurements and a workout, and verify it survives a fresh login. Confirm each account sees its own records. Include measured values, unknown optional values, and an invalid baseline. A coach can see an explicitly shared summary only.
 - Upload a sample gallery photo from one account, confirm it loads after a fresh login, and verify the second account and a signed-out request cannot read its authenticated Storage path. Delete the photo, verify it leaves the gallery, then confirm the Storage file is removed.
