@@ -3,9 +3,17 @@ import vm from 'node:vm';
 
 const base = new URL(process.argv[2]);
 assert.equal(base.protocol, 'https:');
+if (!base.pathname.endsWith('/')) base.pathname += '/';
 
 async function fetchAsset(path, contentType) {
-  const response = await fetch(new URL(path, base));
+  const url = new URL(path, base);
+  let response;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    response = await fetch(url);
+    if (response.ok || (response.status !== 404 && response.status < 500)) break;
+    await response.body?.cancel();
+    await new Promise(resolve => setTimeout(resolve, 2500));
+  }
   assert.equal(response.status, 200, path);
   assert.match(response.headers.get('content-type'), contentType, path);
   return response;

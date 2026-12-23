@@ -17,10 +17,11 @@ def check_layout(page):
 
 
 def sign_in(page, email):
+    expect(page.locator("#authSubmit")).to_be_enabled()
     page.locator("#authEmail").fill(email)
     page.locator("#authPassword").fill("mobile-fixture-password")
     page.locator("#authSubmit").click()
-    expect(page.locator("#appShell"), 'app shell after sign-in').to_be_visible()
+    expect(page.locator("#appShell"), f'app shell after sign-in ({email})').to_be_visible()
     check_layout(page)
 
 
