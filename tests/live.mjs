@@ -41,7 +41,9 @@ const settings = await auth.json();
 assert.equal(settings.disable_signup, true, 'turn off new signups in Supabase Auth');
 assert.equal(settings.external.email, true, 'enable email login');
 assert.equal(settings.mailer_autoconfirm, false, 'require email confirmation');
-assert.equal(settings.external.anonymous_users, false, 'turn off anonymous sign-in');
+const anonymous = settings.external.anonymous_users ?? settings.external.anonymous ?? settings.anonymous_users_enabled;
+assert.notEqual(anonymous, true, 'Supabase Auth reports anonymous sign-in is enabled');
+if (anonymous === undefined) console.log('Auth does not advertise anonymous sign-in. Database rules also deny anonymous Auth sessions.');
 
 for (const name of ['training_logs', 'coach_shares']) {
   const anonymous = await fetch(url + '/rest/v1/' + name + '?select=*', {headers});

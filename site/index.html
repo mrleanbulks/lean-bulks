@@ -23,6 +23,22 @@
   padding-right: env(safe-area-inset-right);
 }
 .auth-card input, .date { font-size: 16px; min-width: 0; }
+.auth-shell { grid-template-columns: minmax(0, 1fr); }
+.auth-card, .stack > *, .formgrid > *, .stat { min-width: 0; }
+.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat .value, .stat .label, .listitem > div { overflow-wrap: anywhere; }
+.stack input, .stack select, .formgrid input, .formgrid select { min-width: 0; max-width: 100%; }
+input[type="date"] { min-inline-size: 0; }
+@media (max-width: 440px) {
+  .formgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .listitem { flex-wrap: wrap; }
+  .listitem > div { flex: 1 1 130px; min-width: 0; }
+  .row { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .stats { grid-template-columns: 1fr; }
+}
+
 </style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head><body>
 <section id="authGate" class="auth-shell"><div class="panel auth-card"><div class="brand"><span class="mark">LB</span> LEAN BULKS</div><div class="eyebrow">Closed beta</div><h1 id="authTitle">Built for growth.</h1><p class="muted" id="authDescription">Log your sets. Track your progress. Make every session count.</p><div class="auth-tabs" id="authTabs"><button id="loginTab" class="active" type="button">Log in</button><button id="signupTab" type="button">Create account</button></div><form id="authForm"><label class="field" id="emailField">Email<input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label><label class="field" id="passwordField">Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label><button type="submit" id="authSubmit" class="primary">Log in</button></form><p class="auth-note small" role="status" id="authMessage">Connecting…</p><button class="ghost" id="forgotPassword">Forgot password?</button><button class="ghost" id="previewButton" hidden>Try local preview (no account)</button><p class="notice" id="authFooter">Beta access is limited to invited testers. Use sample measurements and photos during testing.</p></div></section>
 <main class="shell" id="appShell" hidden><header class="header"><div class="brand"><span class="mark">LB</span> LEAN BULKS <span class="small muted">BETA</span></div><div class="save" id="saveStatus"><span class="dot"></span><span>Not connected</span></div></header>

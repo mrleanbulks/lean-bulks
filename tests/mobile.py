@@ -12,7 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_layout(page):
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    layout = page.evaluate("""() => {
+      const width = document.documentElement.clientWidth;
+      const overflow = document.documentElement.scrollWidth - width;
+      const edge = Array.from(document.querySelectorAll('body *')).find(el =>
+        el.getBoundingClientRect().right > width + 1 && getComputedStyle(el).position !== 'fixed');
+      return {width, overflow, view: document.querySelector('main[hidden]') ? 'sign-in' :
+        document.querySelector('.view.active')?.id,
+        edge: edge && (edge.id || edge.className?.baseVal || edge.className || edge.tagName)};
+    }""")
+    assert layout["overflow"] <= 1, f"mobile overflow {layout}"
     assert page.locator("meta[name=viewport]").get_attribute("content").endswith("viewport-fit=cover")
 
 

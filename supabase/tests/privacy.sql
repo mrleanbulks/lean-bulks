@@ -102,6 +102,18 @@ begin
   end if;
 end $$;
 
+-- Supabase anonymous Auth sessions carry the authenticated database role.
+select set_config('request.jwt.claims',
+  '{"sub":"ae218c13-cb11-49cd-82e0-2d3ca334c3ae","role":"authenticated","is_anonymous":true}', true);
+do $$
+begin
+  if exists(select 1 from public.training_logs)
+      or exists(select 1 from public.coach_shares)
+      or exists(select 1 from storage.objects where bucket_id='lean-bulks-progress') then
+    raise exception 'Anonymous Auth session can see private records';
+  end if;
+end $$;
+
 set local role anon;
 select set_config('request.jwt.claims','{"role":"anon"}',true);
 do $$
