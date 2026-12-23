@@ -11,6 +11,9 @@ function check(condition, label) {
 
 const fresh = () => ({version: 1, sessions: {}, body: [], prefs: {goal: null, autoTimer: true}, lastView: {}});
 const bucket = 'lean-bulks-progress';
+const readPhoto = (db, path) => db.storage.from(bucket).download(
+  path, {cacheNonce: randomUUID()}, {cache: 'no-store'}
+);
 const fileName = randomUUID() + '.jpg';
 // One-pixel JPEG fixture. Contains no user image.
 const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AUH//2Q==', 'base64');
@@ -159,10 +162,10 @@ async function main() {
       id: fileName.slice(0, -4), date: fixture.date, label: 'Other', object: fileName
     }]});
     fixtureRevision = row.revision;
-    const ownerPhoto = success(await a.db.storage.from(bucket).download(path), 'Owner photo download failed.');
+    const ownerPhoto = success(await readPhoto(a.db, path), 'Owner photo download failed.');
     check(Buffer.compare(Buffer.from(await ownerPhoto.arrayBuffer()), jpeg) === 0,
       'The downloaded photo did not match the upload.');
-    const foreignPhoto = await b.db.storage.from(bucket).download(path);
+    const foreignPhoto = await readPhoto(b.db, path);
     check(foreignPhoto.error && !foreignPhoto.data, 'Another signed-in account could read the photo.');
     const urlForGuest = client().storage.from(bucket).getPublicUrl(path).data.publicUrl;
     const guestPhoto = await fetch(urlForGuest);
@@ -170,10 +173,19 @@ async function main() {
     await guestPhoto.body?.cancel();
 
     await restoreOriginal();
-    success(await a.db.storage.from(bucket).remove([path]), 'Owner photo cleanup failed.');
+    const deleted = success(await a.db.storage.from(bucket).remove([path]), 'Owner photo cleanup failed.');
+    check(deleted.length === 1, 'Storage did not confirm deletion of the test photo.');
     uploaded = false;
-    const removed = await a.db.storage.from(bucket).download(path);
-    check(removed.error && !removed.data, 'The deleted photo was still available.');
+    const stillListed = success(await a.db.storage.from(bucket).list(a.id, {search: fileName}),
+      'Could not verify that Storage removed the test photo.');
+    check(!stillListed.some(object => object.name === fileName), 'The deleted photo remained in Storage metadata.');
+    let removed;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      removed = await readPhoto(a.db, path);
+      if (removed.error && !removed.data) break;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    check(removed?.error && !removed?.data, 'An uncached request could still read the deleted photo.');
     console.log('PASS: real signed-in accounts, workout and measurement sync, privacy, private photos, and fixture cleanup.');
   } finally {
     try {
