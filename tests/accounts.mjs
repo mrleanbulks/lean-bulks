@@ -1,4 +1,3 @@
-import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -83,10 +82,9 @@ async function main() {
     return;
   }
   const credentials = credentialsFrom(process.env.LEAN_BULKS_TEST_ACCOUNTS);
-  const require = createRequire(import.meta.url);
-  const {createClient} = require('../dist/vendor/supabase.js');
+  const {createClient} = await import('@supabase/supabase-js');
   const context = {window: {}};
-  vm.runInNewContext(await readFile(new URL('../dist/config.js', import.meta.url), 'utf8'), context, {timeout: 1000});
+  vm.runInNewContext(await readFile(new URL('../site/config.js', import.meta.url), 'utf8'), context, {timeout: 1000});
   const {url, key} = context.window.LEAN_BULKS_CONFIG;
   const client = () => createClient(url, key, {auth: {
     persistSession: false, autoRefreshToken: false, detectSessionInUrl: false

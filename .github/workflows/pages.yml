@@ -147,6 +147,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Install the pinned Node test SDK
+        run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock --no-save @supabase/supabase-js@2.121.0
       - name: Verify private cloud data with disposable accounts
         env:
           LEAN_BULKS_TEST_ACCOUNTS: ${{ secrets.LEAN_BULKS_TEST_ACCOUNTS }}
@@ -159,7 +161,6 @@ jobs:
               -f description="Waiting for the disposable test account secret."
             exit 0
           fi
-          bash scripts/build-site.sh
           state=success
           description="Verified sign-in, workout and measurement sync, and private photo storage."
           log="$(mktemp)"
