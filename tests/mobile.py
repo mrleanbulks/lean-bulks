@@ -44,8 +44,8 @@ def complete_quiz(page, known):
         quiz.locator('[data-q="muscle"]').fill("76.3")
         quiz.locator('[data-q="fat"]').fill("19.2")
     else:
-        quiz.locator('[data-q-unknown="muscleUnknown"]').check()
-        quiz.locator('[data-q-unknown="fatUnknown"]').check()
+        quiz.locator('[data-q-unknown="muscleUnknown"]').click()
+        quiz.locator('[data-q-unknown="fatUnknown"]').click()
     quiz.locator('[data-quiz="next"]').click()
     quiz.locator('[data-quiz="apply"]' if known else '[data-quiz="defer"]').click()
     expect(page.locator("#appNav")).to_be_visible()

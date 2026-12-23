@@ -38,10 +38,23 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      statuses: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Confirm Pages uses GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          page_type="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type || true)"
+          if [ "$page_type" != workflow ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+              -f state=failure -f context="lean-bulks/pages-source" \
+              -f description="Set the repository Pages source to GitHub Actions." \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/pages"
+            exit 1
+          fi
       - uses: actions/deploy-pages@v4
         id: deployment
 
@@ -78,6 +91,9 @@ jobs:
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -88,9 +104,50 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Test mobile layouts and onboarding
+      - name: Install mobile browser test dependencies
         run: |
           bash scripts/build-site.sh
           python -m pip install 'playwright==1.62.0'
           python -m playwright install --with-deps chromium webkit
-          python tests/mobile.py
+      - name: Test mobile layouts and onboarding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          log="$(mktemp)"
+          status=success
+          description="Chromium narrow layout and iPhone WebKit onboarding passed."
+          if ! python tests/mobile.py > "$log" 2>&1; then
+            status=failure
+            description="$(grep -E 'Error:|TimeoutError|Expected:|Actual value' "$log" | tail -4 | tr '\n' ' ')"
+            if [ -z "$description" ]; then
+              description="$(tail -3 "$log" | tr '\n' ' ')"
+            fi
+          fi
+          cat "$log"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$status" -f context="lean-bulks/mobile-validation" \
+            -f description="${description:0:138}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          test "$status" = success
+
+  cloud-accounts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    needs: verify
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Verify private cloud data with disposable accounts
+        env:
+          LEAN_BULKS_TEST_ACCOUNTS: ${{ secrets.LEAN_BULKS_TEST_ACCOUNTS }}
+        run: |
+          if [ -z "$LEAN_BULKS_TEST_ACCOUNTS" ]; then
+            echo "::warning::Authenticated cloud test skipped. No disposable beta accounts were supplied."
+            exit 0
+          fi
+          bash scripts/build-site.sh
+          node tests/accounts.mjs
