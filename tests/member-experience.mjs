@@ -1,0 +1,14 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+const source=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+const code=source.split('// BEGIN LB4 PURE')[1].split('// END LB4 PURE')[0];
+const {lb4Week,lb4Next}=runInNewContext(code+';({lb4Week,lb4Next})');
+const week=lb4Week([{date:'2026-12-21',finished:true},{date:'2026-12-21',finished:true},{date:'2026-12-24',finished:false},{date:'2026-12-27',finished:true},{date:'2026-12-20',finished:true}], '2026-12-27',4);
+assert.equal(week.count,2);assert.equal(week.days[0],'2026-12-21');assert.equal(week.days[6],'2026-12-27');assert.equal(week.target,4);
+assert.equal(lb4Week([{date:'2027-01-03',finished:true}], '2026-12-30',4).count,0);
+assert.equal(lb4Week([], '2027-01-01',0).target,1);
+assert.equal(lb4Next([[{done:true}],[{done:false}],[{done:false}]]),1);
+assert.equal(lb4Next([[{done:true}]]),-1);
+assert.equal(lb4Next([]),-1);
+console.log('Member dashboard: weekly dates, duplicate days, future dates, target and next-exercise logic passed');
