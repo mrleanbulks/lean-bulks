@@ -15,3 +15,5 @@ jobs:
           node-version: '22'
       - run: node --check site/app.js
       - run: node tests/member-experience.mjs
+
+      - run: node tests/founder-experience.mjs
