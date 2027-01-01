@@ -1,0 +1,3 @@
+# Lean Bulks 4.2 — Glass dashboard
+
+Design reference: founder-provided planner video showing a violet aurora background, translucent cards, top desktop navigation, circular progress and weekly calendar. Original CSS-only interpretation; no copied assets. Default dark for new devices, saved light/dark/system preference respected. Mobile uses compact cards and bottom navigation. Dashboard uses existing account data; unknown measurements remain blank. Calendar shows current-week scheduled program days and recorded completed sessions; not a scheduling editor. No new database fields, services or credentials. Readiness deferral preserved. Browser accessibility, visual and hosted checks remain required before a public rollout.

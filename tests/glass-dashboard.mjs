@@ -1,0 +1,17 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+const source=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+const code=source.split('// BEGIN LB42 PURE')[1].split('// END LB42 PURE')[0];
+const {lb42Percent,lb42Schedule}=runInNewContext(code+';({lb42Percent,lb42Schedule})');
+assert.equal(lb42Percent(3,4),75);
+assert.equal(lb42Percent(5,4),100);
+assert.equal(lb42Percent(0,0),0);
+assert.equal(lb42Percent(-1,4),0);
+const rows=lb42Schedule(['2026-12-28','2026-12-29','2026-12-30'],[{day:'Mon',name:'Upper'},{day:'Wed',name:'Lower'}],[{date:'2026-12-28',finished:true},{date:'2026-12-30',finished:true}],'2026-12-29');
+assert.equal(rows[0].scheduled[0].p.name,'Upper');
+assert.equal(rows[0].completed,1);
+assert.equal(rows[1].scheduled.length,0);
+assert.equal(rows[2].scheduled[0].p.name,'Lower');
+assert.equal(rows[2].completed,0);
+console.log('9 dashboard and schedule checks passed');

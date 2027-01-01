@@ -17,3 +17,4 @@ jobs:
       - run: node tests/member-experience.mjs
 
       - run: node tests/founder-experience.mjs
+      - run: node tests/glass-dashboard.mjs
